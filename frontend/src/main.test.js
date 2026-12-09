@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { renderRosterUI, isValidMatchResult, resolveHalUrl } from './main.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { renderRosterUI, isValidMatchResult, resolveHalUrl, loadRoster, transferCaptain } from './main.js';
 
 describe('HATEOAS UI Contract Tests (ua.cdu.edu.fotius.fspm.valorant)', () => {
     beforeEach(() => {
@@ -131,5 +131,88 @@ describe('resolveHalUrl (follow links, never rebuild routes)', () => {
         const out = resolveHalUrl('/api/v1/rosters/r-101/lock');
         expect(out.endsWith('/api/v1/rosters/r-101/lock')).toBe(true);
         expect(out).not.toBe('/api/v1/rosters/r-101/lock'); // something was prefixed
+    });
+});
+
+describe('Transfer Captain API scenarios (200, 400, 403, 409)', () => {
+    const rosterBefore = {
+        id: 'r-101', captainId: 'p-001', mapName: 'Ascent', status: 'DRAFT',
+        members: [
+            { slot: 1, playerId: 'p-001', agentKey: 'jett', roleType: 'CAPTAIN' },
+            { slot: 2, playerId: 'p-002', agentKey: 'sova', roleType: 'PLAYER' }
+        ],
+        _links: { transfer_captain: { href: '/api/v1/rosters/r-101/captain', method: 'PUT' } }
+    };
+
+    const rosterAfter = {
+        id: 'r-101', captainId: 'p-002', mapName: 'Ascent', status: 'DRAFT',
+        members: [
+            { slot: 1, playerId: 'p-001', agentKey: 'jett', roleType: 'PLAYER' },
+            { slot: 2, playerId: 'p-002', agentKey: 'sova', roleType: 'CAPTAIN' }
+        ],
+        _links: {}
+    };
+
+    beforeEach(() => {
+        localStorage.setItem('jwt_token', 'test-token');
+        document.body.innerHTML = `
+            <div id="auth-box"></div><div id="roster-header"></div>
+            <div id="agents-grid"></div><div id="hateoas-actions"></div>
+            <div id="match-result-card"></div>
+        `;
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+    });
+
+    it('GIVEN 200 OK THEN transfers captain, performs Re-GET and hides Make Captain button', async () => {
+        global.fetch = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => rosterBefore })
+            .mockResolvedValueOnce({ ok: true, text: async () => '' })
+            .mockResolvedValueOnce({ ok: true, json: async () => rosterAfter });
+
+        await loadRoster();
+        await transferCaptain('p-002');
+
+        expect(global.fetch).toHaveBeenCalledTimes(3);
+        expect(document.getElementById('agents-grid').textContent).not.toContain('Make Captain');
+    });
+
+    it('GIVEN 400 Bad Request THEN shows error message without Re-GET', async () => {
+        global.fetch = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => rosterBefore })
+            .mockResolvedValueOnce({ ok: false, status: 400, text: async () => '{"message":"Invalid player"}' });
+
+        await loadRoster();
+        await transferCaptain('p-001');
+
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(document.getElementById('match-result-card').textContent).toContain('Invalid player');
+    });
+
+    it('GIVEN 403 Forbidden THEN shows error message without Re-GET', async () => {
+        global.fetch = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => rosterBefore })
+            .mockResolvedValueOnce({ ok: false, status: 403, text: async () => '{"message":"Only captain can transfer"}' });
+
+        await loadRoster();
+        await transferCaptain('p-002');
+
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(document.getElementById('match-result-card').textContent).toContain('Only captain can transfer');
+    });
+
+    it('GIVEN 409 Conflict THEN shows error message without Re-GET', async () => {
+        global.fetch = vi.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => rosterBefore })
+            .mockResolvedValueOnce({ ok: false, status: 409, text: async () => '{"message":"Roster is locked"}' });
+
+        await loadRoster();
+        await transferCaptain('p-002');
+
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(document.getElementById('match-result-card').textContent).toContain('Roster is locked');
     });
 });

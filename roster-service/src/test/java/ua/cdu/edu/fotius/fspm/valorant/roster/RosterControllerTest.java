@@ -322,6 +322,170 @@ class RosterControllerTest {
         }
 
         @Test
+        @DisplayName("WHEN a non-captain transfers captaincy THEN 403 Forbidden and ErrorDto without stack trace")
+        void testNonCaptainReturns403() throws Exception {
+            String token = authToken();
+
+            var addJettReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(1, "p-001", "jett"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addJettReq, String.class);
+
+            var addOmenReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(2, "p-002", "omen"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addOmenReq, String.class);
+
+            var transferReq = HttpRequest.PUT("/api/v1/rosters/" + TEST_ROSTER_ID + "/captain",
+                            new RosterController.TransferCaptainRequest("p-001"))
+                    .header("X-Player-Id", "p-002")
+                    .header("Authorization", "Bearer " + token);
+
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(transferReq, String.class));
+
+            assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+
+            String body = ex.getResponse().getBody(String.class).orElse("");
+            assertTrue(body.contains("\"code\":\"FORBIDDEN_NOT_CAPTAIN\""), "Unexpected body: " + body);
+            assertTrue(body.contains("\"message\""), "Unexpected body: " + body);
+
+            assertFalse(body.contains("Exception"), "Leaks exception name: " + body);
+            assertFalse(body.contains("stackTrace"), "Leaks stack trace: " + body);
+            assertFalse(body.contains("ua.cdu"), "Leaks package names: " + body);
+        }
+
+        @Test
+        @DisplayName("WHEN new captain does not exist THEN 404 Not Found and ErrorDto without stack trace")
+        void testNewCaptainNotFoundReturns404() throws Exception {
+            String token = authToken();
+
+            var addJettReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(1, "p-001", "jett"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addJettReq, String.class);
+
+            var addOmenReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(2, "p-002", "omen"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addOmenReq, String.class);
+
+            var transferReq = HttpRequest.PUT("/api/v1/rosters/" + TEST_ROSTER_ID + "/captain",
+                            new RosterController.TransferCaptainRequest("p-099"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(transferReq, String.class));
+
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());              // ЗМІНЕНО
+
+            String body = ex.getResponse().getBody(String.class).orElse("");
+            assertTrue(body.contains("\"code\":\"NOT_FOUND_MEMBER\""), "Unexpected body: " + body);  // ЗМІНЕНО
+            assertTrue(body.contains("\"message\""), "Unexpected body: " + body);
+
+            assertFalse(body.contains("Exception"), "Leaks exception name: " + body);
+            assertFalse(body.contains("stackTrace"), "Leaks stack trace: " + body);
+            assertFalse(body.contains("ua.cdu"), "Leaks package names: " + body);
+        }
+
+        @Test
+        @DisplayName("WHEN transferring captain in LOCKED roster THEN 409 Conflict and ErrorDto without stack trace")
+        void testTransferCaptainInLockedRosterReturns409() throws Exception {
+            String token = authToken();
+
+            var addJettReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(1, "p-001", "jett"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addJettReq, String.class);
+
+            var addOmenReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(2, "p-002", "omen"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addOmenReq, String.class);
+
+            var lockReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/lock", "")
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(lockReq);
+
+            var transferReq = HttpRequest.PUT("/api/v1/rosters/" + TEST_ROSTER_ID + "/captain",
+                            new RosterController.TransferCaptainRequest("p-002"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(transferReq, String.class));
+
+            assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+
+            String body = ex.getResponse().getBody(String.class).orElse("");
+            assertTrue(body.contains("\"code\""), "Unexpected body: " + body);
+            assertTrue(body.contains("\"message\""), "Unexpected body: " + body);
+
+            assertFalse(body.contains("Exception"), "Leaks exception name: " + body);
+            assertFalse(body.contains("stackTrace"), "Leaks stack trace: " + body);
+            assertFalse(body.contains("ua.cdu"), "Leaks package names: " + body);
+        }
+
+        @Test
+        @DisplayName("WHEN transferring captain in ARCHIVED roster THEN 409 Conflict and ErrorDto without stack trace")
+        void testTransferCaptainInArchivedRosterReturns409() throws Exception {
+            String token = authToken();
+
+            var addJettReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(1, "p-001", "jett"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addJettReq, String.class);
+
+            var addOmenReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                            new RosterController.AddAgentRequest(2, "p-002", "omen"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(addOmenReq, String.class);
+
+            var archiveReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/archive", "")
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            client.toBlocking().exchange(archiveReq);
+
+            var transferReq = HttpRequest.PUT("/api/v1/rosters/" + TEST_ROSTER_ID + "/captain",
+                            new RosterController.TransferCaptainRequest("p-002"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(transferReq, String.class));
+
+            assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+
+            String body = ex.getResponse().getBody(String.class).orElse("");
+            assertTrue(body.contains("\"code\""), "Unexpected body: " + body);
+            assertTrue(body.contains("\"message\""), "Unexpected body: " + body);
+
+            assertFalse(body.contains("Exception"), "Leaks exception name: " + body);
+            assertFalse(body.contains("stackTrace"), "Leaks stack trace: " + body);
+            assertFalse(body.contains("ua.cdu"), "Leaks package names: " + body);
+        }
+
+        @Test
+        @DisplayName("WHEN GET /api/v1/health without token THEN 200 OK and database UP")
+        void testHealthEndpointReturns200() {
+            var req = HttpRequest.GET("/api/v1/health");
+            var res = client.toBlocking().exchange(req, String.class);
+            assertEquals(HttpStatus.OK, res.getStatus());
+            assertTrue(res.body().contains("\"status\":\"UP\""), "Unexpected body: " + res.body());
+            assertTrue(res.body().contains("\"database\":\"UP\""), "Unexpected body: " + res.body());
+        }
+
+        @Test
         @DisplayName("WHEN roster has no members THEN GET returns empty members array (OpenAPI contract)")
         void testEmptyRosterReturnsMembersArray() throws Exception {
             String token = authToken();

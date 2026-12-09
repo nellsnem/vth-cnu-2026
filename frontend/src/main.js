@@ -69,10 +69,10 @@ export function prewarmCloudServices() {
     // Warmup the cloud services by calling their health endpoints
     // This is a fire-and-forget call, so we don't need to wait for it
     if (ROSTER_SERVICE && ROSTER_SERVICE !== 'mock') {
-        fetch(`${ROSTER_SERVICE}/health`).catch(() => {});
+        fetch(`${ROSTER_SERVICE}/api/v1/health`).catch(() => {});
     }
     if (ANALYTICS_SERVICE && ANALYTICS_SERVICE !== 'mock') {
-        fetch(`${ANALYTICS_SERVICE}/health`).catch(() => {});
+        fetch(`${ANALYTICS_SERVICE}/api/v1/health`).catch(() => {});
     }
 }
 
@@ -309,7 +309,9 @@ export function renderRosterUI(roster, reason = 'unknown') {
             
             const removeLink = roster._links && roster._links[`remove_agent_${member.agentKey}`];
             const hasRemovePermission = removeLink !== undefined;
-            
+            const transferCaptainLink = roster._links && roster._links.transfer_captain;
+            const canTransferCaptain = transferCaptainLink !== undefined && member.roleType !== 'CAPTAIN';
+
             grid.innerHTML += `
                 <div class="bg-valodark/90 border border-gray-700/80 rounded-lg p-3 flex items-center space-x-3 clip-card">
                     <img src="${agentIcon}"
@@ -328,6 +330,13 @@ export function renderRosterUI(roster, reason = 'unknown') {
                             <path d="M18 6l-12 12"></path>
                             <path d="M6 6l12 12"></path>
                         </svg>
+                    </button>
+                    ` : ''}
+                    ${canTransferCaptain ? `
+                    <button onclick="transferCaptain('${member.playerId}')"
+                            title="Transfer Captain"
+                            class="text-amber-400 hover:text-amber-300 hover:bg-amber-900/20 px-1.5 py-0.5 rounded text-[10px] font-mono uppercase border border-amber-500/40 transition">
+                        Make Captain
                     </button>
                     ` : ''}
                 </div>
@@ -369,6 +378,7 @@ export function renderRosterUI(roster, reason = 'unknown') {
         actionsBox.appendChild(btn);
     }
 }
+
 
 function renderAgentCatalog() {
     const catalogGrid = document.getElementById('catalog-grid');
@@ -490,6 +500,58 @@ window.removeAgent = async (agentKey) => {
 
     loadRoster();
 };
+
+export  async  function transferCaptain(newCaptainId){
+    if(!currentRoster)
+        return;
+
+    const transferLink = currentRoster._links && currentRoster._links.transfer_captain;
+    if (!transferLink) return;
+
+    if (ROSTER_SERVICE === 'mock') {
+        currentRoster.captainId = newCaptainId;
+        currentRoster.members = currentRoster.members.map(m => ({
+            ...m,
+            roleType: m.playerId === newCaptainId ? 'CAPTAIN' : 'PLAYER'
+        }));
+        currentRoster._links = mockServerLinks(currentRoster);
+        renderRosterUI(currentRoster);
+        return;
+    }
+
+    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
+    const res = await apiFetch(resolveHalUrl(transferLink.href), {
+        method: transferLink.method,
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Player-Id': CURRENT_USER_ID,
+            'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ newCaptainId })
+    });
+
+    if (!res.ok) {
+        const rawBody = await res.text();
+        let errorMessage = `Error ${res.status}`;
+        try {
+            const parsed = JSON.parse(rawBody);
+            errorMessage = parsed?._embedded?.errors?.[0]?.message || parsed?.message || errorMessage;
+        } catch {
+            if (rawBody) errorMessage = rawBody;
+        }
+        const card = document.getElementById('match-result-card');
+        if (card) {
+            card.innerHTML = `
+                <div class="p-4 bg-red-950/80 border border-red-500/60 rounded clip-card">
+                    <span class="font-teko text-xl text-red-300 uppercase">Transfer Captain Failed</span>
+                    <div class="text-xs font-mono text-gray-300 mt-1">${errorMessage}</div>
+                </div>
+            `;
+        }
+        return;
+    }
+    await loadRoster();
+}
 
 async function executeHalAction(link) {
     const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
@@ -697,8 +759,10 @@ function renderMatchResult(data) {
 
 if (typeof window !== 'undefined') {
     document.addEventListener('DOMContentLoaded', () => {
+        window.transferCaptain = transferCaptain;
         prewarmCloudServices();
         fetchRiotCatalog();
         loadRoster();
     });
 }
+

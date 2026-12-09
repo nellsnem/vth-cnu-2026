@@ -306,7 +306,23 @@ paths:
       responses:
         '200':
           description: RR Delta & Tier Status
-
+  /api/v1/health:
+    get:
+      summary: Health check endpoint for cloud prewarm and liveness probes
+      tags: [ Health ]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Service or database dependency is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
 components:
   securitySchemes:
     bearerAuth:
@@ -325,6 +341,22 @@ components:
         pin:
           type: string
           example: "1234"
+
+    HealthResponse:
+      type: object
+      required: [ status, service ]
+      properties:
+        status:
+          type: string
+          enum: [ UP, DOWN ]
+          example: UP
+        service:
+          type: string
+          example: roster-service
+        database:
+          type: string
+          enum: [ UP, DOWN, N/A ]
+          example: UP
 
     LoginResponse:
       type: object
@@ -444,3 +476,13 @@ components:
           type: integer
         isAfk:
           type: boolean
+    ErrorDto:
+      type: object
+      required: [ code, message ]
+      properties:
+        code:
+          type: string
+          example: ROSTER_NOT_FOUND
+        message:
+          type: string
+          example: Roster not found
