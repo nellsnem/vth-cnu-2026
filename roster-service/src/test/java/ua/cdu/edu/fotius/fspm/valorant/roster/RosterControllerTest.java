@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import ua.cdu.edu.fotius.fspm.valorant.roster.infrastructure.rest.HealthController;
 import ua.cdu.edu.fotius.fspm.valorant.roster.infrastructure.rest.RosterController;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -483,6 +484,18 @@ class RosterControllerTest {
             assertEquals(HttpStatus.OK, res.getStatus());
             assertTrue(res.body().contains("\"status\":\"UP\""), "Unexpected body: " + res.body());
             assertTrue(res.body().contains("\"database\":\"UP\""), "Unexpected body: " + res.body());
+        }
+        @Test
+        @DisplayName("WHEN database connection is broken THEN HealthController returns 503 Service Unavailable")
+        void testHealthControllerReturns503WhenDbFails() {
+            Jdbi brokenJdbi = Jdbi.create("jdbc:postgresql://localhost:1/unreachable_db?connectTimeout=1");
+            var controller = new HealthController(brokenJdbi);
+            var res = controller.health();
+            assertEquals(HttpStatus.SERVICE_UNAVAILABLE, res.getStatus());
+            assertNotNull(res.body());
+            assertEquals("DOWN", res.body().status());
+            assertEquals("roster-service", res.body().service());
+            assertEquals("DOWN", res.body().database());
         }
 
         @Test
